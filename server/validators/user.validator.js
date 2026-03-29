@@ -10,18 +10,27 @@ export const adminValidationSchema = Joi.object({
     "string.email": "Invalid email format",
     "any.required": "Email is required",
   }),
-
   password: Joi.string().min(6).trim().required().messages({
     "string.min": "Password should be a minimum of length 6",
     "any.required": "Password is required",
   }),
-
   department: Joi.string()
-    .valid("CEC", "CCT", "CCE", "CCP", "CBSA", "CCH", "CCHM")
+    .valid(
+      "CSE",
+      "Design",
+      "Mechanical",
+      "Civil",
+      "Electrical",
+      "AI & Data Science",
+      "Business Administration",
+      "Commerce",
+      "Management",
+      "Architecture"
+    )
     .required()
     .messages({
       "any.only":
-        "Department must be one of CEC, CCT, CCE, CCP, CBSA, CCH, CCHM",
+        "Department must be one of CSE, Design, Mechanical, Civil, Electrical, AI & Data Science, Business Administration, Commerce, Management, Architecture",
       "any.required": "Department is required",
     }),
 
@@ -30,7 +39,7 @@ export const adminValidationSchema = Joi.object({
     .trim()
     .default("student")
     .messages({
-      "any.only": "Role must be one of student, admin",
+      "any.only": "Role must be one of student or admin",
     }),
 
   profileImage: Joi.string()

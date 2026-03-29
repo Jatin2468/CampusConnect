@@ -8,20 +8,11 @@ import { useNavigate, useParams } from "react-router-dom";
 import useProfileStore from "../stores/profileStore";
 
 const EditEventPage = () => {
+
   const { eventId } = useParams();
   const navigate = useNavigate();
 
-  const [formData, setFormData] = useState({
-    title: "",
-    description: "",
-    eventImage: "",
-    category: [],
-    location: "",
-    date: "",
-    club: "",
-    registrationUrl: "",
-    oldEventImage: "",
-  });
+  const fileInputRef = useRef(null);
 
   const {
     event,
@@ -31,311 +22,405 @@ const EditEventPage = () => {
     updateEvent,
   } = useEventStore();
 
+  const {
+    profileData,
+    getProfile,
+    isProfileFetched
+  } = useProfileStore();
+
   const [categoryText, setCategoryText] = useState("");
+
   const [imagePreview, setImagePreview] = useState(null);
 
-  const fileInputRef = useRef(null);
+  const [formData, setFormData] = useState({
 
-  const { profileData, getProfile, isProfileFetched } = useProfileStore();
+    title: "",
+    description: "",
+    eventImage: "",
+    category: [],
+    location: "",
+    date: "",
+    club: "",
+    registrationUrl: "",
+    oldEventImage: ""
+
+  });
+
+  /* ================= LOAD DATA ================= */
 
   useEffect(() => {
+
     getProfile();
+
     getSingleEvent(eventId);
-  }, []);
+
+  }, [eventId]);
+
+  /* ================= SET EVENT DATA ================= */
 
   useEffect(() => {
+
     if (event && event._id === eventId) {
+
       setFormData({
-        title: event.title,
-        location: event.location,
-        description: event.description,
-        date: event.date,
-        category: event.category,
-        registrationUrl: event.registrationUrl,
-        club: event.club ? event.club._id : "",
-        oldEventImage: event.eventImageUrl ? event.eventImageUrl : "",
+
+        title: event.title || "",
+
+        location: event.location || "",
+
+        description: event.description || "",
+
+        date: event.date
+          ? event.date.split("T")[0]
+          : "",
+
+        category: event.category || [],
+
+        registrationUrl: event.registrationUrl || "",
+
+        club: event.club?._id || "",
+
+        oldEventImage: event.eventImageUrl || ""
+
       });
+
+      setImagePreview(event.eventImageUrl || null);
+
     }
-  }, [event]);
+
+  }, [event, eventId]);
+
+  /* ================= HANDLE INPUT ================= */
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+
+    setFormData({
+      ...formData,
+      [e.target.name]: e.target.value
+    });
+
   };
 
+  /* ================= HANDLE IMAGE ================= */
+
   const handleImageChange = (e) => {
+
     const file = e.target.files[0];
 
+    if (!file) return;
+
     if (!file.type.startsWith("image/")) {
+
       toast.error("Please select an image file!");
+
       return;
+
     }
 
-    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
-    if (!validTypes.includes(file.type)) {
-      alert("Only png, jpg, jpeg and webp images are allowed.");
-      return;
-    }
+    if (file.size > 2 * 1024 * 1024) {
 
-    const maxSize = 2 * 1024 * 1024; // 1MB in bytes
-    if (file.size > maxSize) {
-      toast.error("Image size must be less than 2MB!");
+      toast.error("Image must be less than 2MB");
+
       return;
+
     }
 
     const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => {
-      const base64Image = reader.result;
-      setImagePreview(base64Image);
-      setFormData({ ...formData, eventImage: base64Image });
+
+    reader.onloadend = () => {
+
+      setImagePreview(reader.result);
+
+      setFormData({
+
+        ...formData,
+
+        eventImage: reader.result
+
+      });
+
     };
+
+    reader.readAsDataURL(file);
+
   };
+
+  /* ================= CATEGORY ================= */
 
   const handleAddCategory = () => {
-    if (categoryText.trim() !== "") {
-      setFormData({
-        ...formData,
-        category: [...formData.category, categoryText.trim()],
-      });
-      setCategoryText("");
-    }
+
+    if (!categoryText.trim()) return;
+
+    setFormData({
+
+      ...formData,
+
+      category: [...formData.category, categoryText.trim()]
+
+    });
+
+    setCategoryText("");
+
   };
 
-  const handleDeleteCategory = (category) => {
+  const handleDeleteCategory = (cat) => {
+
     setFormData({
+
       ...formData,
-      category: formData.category.filter((cat) => cat !== category),
+
+      category: formData.category.filter(
+        c => c !== cat
+      )
+
     });
+
   };
+
+  /* ================= VALIDATION ================= */
 
   const validateForm = () => {
+
     if (!formData.title.trim()) {
-      toast.error("Title is required!");
+
+      toast.error("Title required");
+
       return false;
+
     }
 
     if (!formData.location.trim()) {
-      toast.error("Location is required!");
+
+      toast.error("Location required");
+
       return false;
+
     }
 
     if (!formData.date) {
-      toast.error("Event date is required!");
+
+      toast.error("Date required");
+
       return false;
+
     }
 
     return true;
+
   };
+
+  /* ================= SUBMIT ================= */
 
   const handleSubmit = async (e) => {
+
     e.preventDefault();
 
-    const validatedSuccess = validateForm();
-    if (validatedSuccess) {
-      await updateEvent(event._id, formData);
-      navigate('/dashboard', { state: { activeTab: "events" } });
-    }
+    if (!validateForm()) return;
+
+    await updateEvent(eventId, formData);
+
+    navigate("/dashboard", {
+      state: { activeTab: "events" }
+    });
+
   };
 
+  /* ================= UI ================= */
+
   return (
+
     <>
       <Header />
+
       <main>
+
         <div className="w-full max-w-[72rem] mx-auto py-10 px-6 lg:px-10">
+
           <div className="p-8 bg-primary-50 shadow-lg rounded-md border">
-            <h2 className="text-2xl font-semibold mb-6 text-primary-500 sm:text-3xl">
+
+            <h2 className="text-2xl font-semibold mb-6 text-primary-500">
               Edit Event
             </h2>
-            <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-              <input
-                ref={fileInputRef}
-                type="file"
-                className="hidden"
-                onChange={handleImageChange}
-                accept="image/png, image/jpeg, image/jpg, image/webp"
-              />
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <input
-                  type="text"
-                  name="title"
-                  placeholder="Title"
-                  className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-[1px] focus:ring-primary-500"
-                  value={formData.title}
-                  onChange={handleChange}
-                  required
-                />
-                <input
-                  type="text"
-                  name="location"
-                  placeholder="Location"
-                  className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-[1px] focus:ring-primary-500"
-                  value={formData.location}
-                  onChange={handleChange}
-                  required
-                />
+            {!isEventFetched ? (
+
+              <div className="flex justify-center py-20">
+                <Loader2 className="animate-spin size-8 text-primary-500"/>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-7">
-                <div className="col-span-1 sm:col-span-3 custom-lg:col-span-2">
-                  {isEventFetched ? (
-                    <div className="relative group">
-                      <img
-                        src={
-                          imagePreview ||
-                          event?.eventImageUrl ||
-                          "/assets/images/image_avatar.jpg"
-                        }
-                        alt={event.title}
-                        className="w-full h-44 object-cover border border-gray-300 rounded-md group-hover:border-primary-500"
-                      />
-                      <button
-                        type="button"
-                        className="hidden items-center shadow-md border gap-3 px-3 py-1.5 bg-primary-500 text-white rounded-md absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 hover:bg-primary-300 group-hover:flex"
-                        onClick={() => {
-                          if (fileInputRef.current) {
-                            fileInputRef.current.click();
-                          }
-                        }}
-                      >
-                        <span>Upload</span>
-                        <Image className="size-5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="h-full flex justify-center items-center">
-                      <Loader2 className="size-5 text-primary-500 animate-spin" />
-                    </div>
-                  )}
+            ) : (
+
+              <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+
+                {/* FILE INPUT */}
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  className="hidden"
+                  accept="image/*"
+                  onChange={handleImageChange}
+                />
+
+                {/* TITLE + LOCATION */}
+                <div className="grid sm:grid-cols-2 gap-4">
+
+                  <input
+                    name="title"
+                    value={formData.title}
+                    onChange={handleChange}
+                    placeholder="Title"
+                    className="input"
+                    required
+                  />
+
+                  <input
+                    name="location"
+                    value={formData.location}
+                    onChange={handleChange}
+                    placeholder="Location"
+                    className="input"
+                    required
+                  />
+
                 </div>
-                <textarea
-                  name="description"
-                  placeholder="Description"
-                  className="col-span-1 sm:col-span-4 w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-[1px] focus:ring-primary-500 resize-none custom-lg:col-span-5"
-                  rows="5"
-                  value={formData.description}
-                  onChange={handleChange}
-                ></textarea>
-              </div>
 
-              {/* category Input */}
-              <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-                <div className="flex flex-col gap-2.5 items-start">
-                  <div className="relative w-full">
-                    <input
-                      type="text"
-                      placeholder="Category (e.g. Tech, Cultural)"
-                      className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-[1px] focus:ring-primary-500"
-                      value={categoryText}
-                      onChange={(e) => setCategoryText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleAddCategory();
-                        }
-                      }}
+                {/* IMAGE + DESCRIPTION */}
+                <div className="grid sm:grid-cols-7 gap-4">
+
+                  <div className="sm:col-span-3 relative group">
+
+                    <img
+                      src={
+                        imagePreview ||
+                        "/assets/images/image_avatar.jpg"
+                      }
+                      alt="Event"
+                      className="w-full h-44 object-cover border rounded-md"
                     />
-                    {categoryText && (
-                      <button
-                        type="button"
-                        onClick={handleAddCategory}
-                        className="absolute top-[50%] -translate-y-[50%] right-2 bg-primary-500 px-3 py-1.5 rounded-md text-white hover:bg-primary-300 transition-colors text-sm"
-                      >
-                        Add
-                      </button>
-                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current.click()}
+                      className="hidden group-hover:flex absolute inset-0 justify-center items-center bg-black/40 text-white"
+                    >
+                      <Image className="size-5 mr-2"/>
+                      Change Image
+                    </button>
+
                   </div>
-                  {formData.category.length > 0 && (
-                    <ul className="flex flex-wrap items-center gap-1">
-                      {formData.category.map((category) => (
-                        <li
-                          key={category}
-                          className="flex items-center gap-1.5 px-[0.5rem] py-[0.4rem] bg-primary-500 text-white text-sm rounded-sm"
-                        >
-                          <span>{category}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCategory(category)}
-                            className="text-gray-300 hover:text-white"
-                          >
-                            <X className="size-4" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+
+                  <textarea
+                    name="description"
+                    value={formData.description}
+                    onChange={handleChange}
+                    rows="5"
+                    placeholder="Description"
+                    className="input sm:col-span-4"
+                  />
+
                 </div>
 
-                <input
-                  type="date"
-                  name="date"
-                  className={`w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-[1px] focus:ring-primary-500 appearance-none ${
-                    formData.date === "" ? "text-gray-400" : "text-black"
-                  }`}
-                  value={formData.date}
-                  onChange={handleChange}
-                  required
-                  min={new Date().toISOString().split("T")[0]}
-                />
-              </div>
+                {/* CATEGORY + DATE */}
+                <div className="grid sm:grid-cols-2 gap-4">
 
-              <div className="grid col-span-1 sm:grid-cols-2 gap-4">
-                <select
-                  name="club"
-                  value={formData.club}
-                  onChange={handleChange}
-                  className={`w-full p-3 border border-gray-300 rounded-md ${
-                    formData.club === "" ? "text-gray-400" : "text-black"
-                  } focus:outline-none focus:ring-[1px] focus:ring-primary-500`}
-                >
-                  <option value="" className="hidden text-gray-400" disabled>
-                    Select a Club
-                  </option>
-                  <option value="" className="text-black">
-                    No Club
-                  </option>
-                  {isProfileFetched &&
-                    profileData.adminAtClubs.map((club) => (
-                      <option
-                        key={club._id}
-                        value={club._id}
-                        className="text-black"
-                      >
+                  <div>
+
+                    <input
+                      value={categoryText}
+                      onChange={(e)=>setCategoryText(e.target.value)}
+                      placeholder="Category"
+                      className="input"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={handleAddCategory}
+                      className="btn btn-primary mt-2"
+                    >
+                      Add Category
+                    </button>
+
+                    <div className="flex flex-wrap gap-2 mt-2">
+
+                      {formData.category.map(cat=>(
+                        <span key={cat} className="badge">
+                          {cat}
+                          <X
+                            className="size-4 ml-1 cursor-pointer"
+                            onClick={()=>handleDeleteCategory(cat)}
+                          />
+                        </span>
+                      ))}
+
+                    </div>
+
+                  </div>
+
+                  <input
+                    type="date"
+                    name="date"
+                    value={formData.date}
+                    onChange={handleChange}
+                    className="input"
+                    required
+                  />
+
+                </div>
+
+                {/* CLUB + URL */}
+                <div className="grid sm:grid-cols-2 gap-4">
+
+                  <select
+                    name="club"
+                    value={formData.club}
+                    onChange={handleChange}
+                    className="input"
+                  >
+
+                    <option value="">No Club</option>
+
+                    {profileData?.adminAtClubs?.map(club=>(
+                      <option key={club._id} value={club._id}>
                         {club.name}
                       </option>
                     ))}
-                </select>
 
-                <input
-                  type="text"
-                  name="registrationUrl"
-                  className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-[1px] focus:ring-primary-500"
-                  value={formData.registrationUrl}
-                  onChange={handleChange}
-                  placeholder="Registration Url"
-                />
-              </div>
+                  </select>
 
-              <button
-                type="submit"
-                className="w-full flex justify-center items-center gap-3 bg-primary-500 text-white p-3 rounded-md text-lg font-semibold transition-colors hover:bg-primary-300"
-              >
-                {isUpdatingEvent ? (
-                  <>
-                    Updating...
-                    <Loader2 className="size-6 animate-spin" />
-                  </>
-                ) : (
-                  "Update"
-                )}
-              </button>
-            </form>
+                  <input
+                    name="registrationUrl"
+                    value={formData.registrationUrl}
+                    onChange={handleChange}
+                    placeholder="Registration URL"
+                    className="input"
+                  />
+
+                </div>
+
+                {/* SUBMIT */}
+                <button className="btn btn-primary">
+
+                  {isUpdatingEvent
+                    ? "Updating..."
+                    : "Update Event"}
+
+                </button>
+
+              </form>
+
+            )}
+
           </div>
+
         </div>
+
       </main>
+
       <Footer />
+
     </>
   );
+
 };
 
 export default EditEventPage;

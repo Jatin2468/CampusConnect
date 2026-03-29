@@ -1,33 +1,28 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import useAuthStore from "../stores/authStore";
 import {
-  User,
-  Lock,
-  Mail,
   Eye,
   EyeOff,
-  Loader2,
-  Building,
   Plus,
-  UserRound,
-  Shield,
   KeyRound,
+  Shield
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { departments } from "../utils/constant";
 
 const SignUpPage = () => {
+
   const [showPassword, setShowPassword] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     password: "",
-    department: "CCT",
+    department: "CSE", // ✅ FIXED DEFAULT
     role: "student",
     profileImage: "",
-    secret: "",
+    secret: "", // ✅ for admin
   });
 
   const [imagePreview, setImagePreview] = useState(null);
@@ -36,328 +31,287 @@ const SignUpPage = () => {
 
   const { isUserAuthenticating, signup } = useAuthStore();
 
+  /* ================= IMAGE HANDLER ================= */
+
   const handleImageChange = (e) => {
+
     const file = e.target.files[0];
+
+    if (!file) return;
 
     if (!file.type.startsWith("image/")) {
       toast.error("Please select an image file!");
       return;
     }
 
-    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    const validTypes = [
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/webp"
+    ];
+
     if (!validTypes.includes(file.type)) {
-      toast.error("Only png, jpg, jpeg and webp images are allowed.");
+      toast.error("Only png, jpg, jpeg, webp allowed!");
       return;
     }
 
-    const maxSize = 2 * 1024 * 1024; // 1MB in bytes
-    if (file.size > maxSize) {
-      toast.error("Image size must be less than 2MB!");
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Image must be less than 2MB");
       return;
     }
 
     const reader = new FileReader();
-    reader.readAsDataURL(file);
+
     reader.onload = () => {
-      const base64Image = reader.result;
-      setImagePreview(base64Image);
-      setFormData({ ...formData, profileImage: base64Image });
+
+      setImagePreview(reader.result);
+
+      setFormData({
+        ...formData,
+        profileImage: reader.result
+      });
+
     };
+
+    reader.readAsDataURL(file);
+
   };
 
+  /* ================= VALIDATION ================= */
+
   const validateForm = () => {
-    if (!formData.name.trim()) return toast.error("Name is required!");
+
+    if (!formData.name.trim())
+      return toast.error("Name is required");
+
     if (formData.name.length < 3)
-      return toast.error("Name should be a minimum of length 3!");
-    if (!formData.email.trim()) return toast.error("Email is required!");
-    if (!/^[a-zA-Z0-9._%+-]+@cgc\.edu\.in$/.test(formData.email))
+      return toast.error("Name must be at least 3 characters");
+
+    if (!formData.email.trim())
+      return toast.error("Email is required");
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email))
       return toast.error("Invalid email format");
-    if (!formData.password.trim()) return toast.error("Password is required!");
+
+    if (!formData.password)
+      return toast.error("Password is required");
+
     if (formData.password.length < 6)
-      return toast.error("Password should be a minimum of length 6!");
+      return toast.error("Password must be at least 6 characters");
 
-    if (!formData.department.trim())
-      return toast.error("Department is required!");
     if (!departments.includes(formData.department))
-      return toast.error(
-        "Department must be one of CEC, CCT, CCE, CCP, CBSA, CCH, CCHM!"
-      );
+      return toast.error("Invalid department");
 
-    if (!["student", "admin"].includes(formData.role))
-      return toast.error("Role must be one of student or admin!");
+    if (formData.role === "admin" && !formData.secret.trim())
+      return toast.error("Admin secret key is required");
 
     return true;
   };
 
+  /* ================= SUBMIT ================= */
+
   const handleSubmit = (e) => {
+
     e.preventDefault();
 
-    const successValidated = validateForm();
+    if (validateForm()) {
 
-    if (successValidated === true) signup(formData);
+      signup({
+        ...formData,
+        department: formData.department.trim(),
+        secret: formData.secret.trim()
+      });
+
+    }
+
   };
 
+  /* ================= UI ================= */
+
   return (
-    <div className="relative flex justify-center items-center min-h-screen px-8 py-10">
-      <div className="absolute inset-0 bg-[url('/assets/images/hero.png')] bg-cover bg-center bg-no-repeat ">
-        <div className="absolute inset-0 bg-black bg-opacity-60"></div>
+
+    <div className="relative flex justify-center items-center min-h-screen px-6 py-10">
+
+      {/* Background */}
+      <div className="absolute inset-0 bg-[url('/assets/images/hero.png')] bg-cover bg-center">
+        <div className="absolute inset-0 bg-black/60"/>
       </div>
 
-      <div className="relative w-full max-w-xl flex flex-col gap-6 bg-white rounded-lg p-8 shadow-md z-10">
-        <div className="text-center">
-          <div className="flex flex-col items-center gap-2 group">
-            <img src="../assets/images/logo.png" alt="Logo" className="w-24" />
-            <h1 className="text-2xl font-bold">Create new account</h1>
-          </div>
+      {/* Card */}
+      <div className="relative w-full max-w-xl bg-white rounded-lg shadow-md p-8 z-10">
+
+        <div className="text-center mb-4">
+
+          <img
+            src="/assets/images/logo.png"
+            alt="logo"
+            className="w-20 mx-auto"
+          />
+
+          <h2 className="text-2xl font-bold mt-2">
+            Create new account
+          </h2>
+
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+        <form onSubmit={handleSubmit} className="space-y-4">
+
+          {/* Image */}
           <input
             ref={fileInputRef}
             type="file"
-            className="hidden"
+            hidden
             onChange={handleImageChange}
-            accept="image/png, image/jpeg, image/jpg, image/webp"
           />
 
-          <div className="flex justify-center items-center">
+          <div className="flex justify-center">
+
             <div className="relative">
+
               <img
-                src={imagePreview || "../assets/images/avatar.png"}
-                alt="Porfile"
-                className="size-24 object-cover rounded-full border-[2px] border-primary-500"
+                src={imagePreview || "/assets/images/avatar.png"}
+                className="w-24 h-24 rounded-full border"
+                alt="profile"
               />
+
               <button
                 type="button"
-                className="bg-primary-500 text-white p-1 rounded-full absolute bottom-1 right-0"
-                onClick={() => {
-                  if (fileInputRef.current) {
-                    fileInputRef.current.click();
-                  }
-                }}
+                onClick={() => fileInputRef.current.click()}
+                className="absolute bottom-0 right-0 bg-blue-600 text-white p-1 rounded-full"
               >
-                <Plus className="size-4" />
+                <Plus size={16}/>
               </button>
+
             </div>
+
           </div>
 
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex flex-col gap-0.5">
-              <label
-                className="text-neutral-800 text-[0.95rem] font-[500]"
-                htmlFor="name"
-              >
-                Name
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <User className="size-5 text-neutral-800" />
-                </div>
-                <input
-                  type="text"
-                  className="w-full pl-10 pr-3 py-2 border border-neutral-800 rounded-lg bg-white text-black placeholder-gray-500 
-             focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
-                  placeholder="John Doe"
-                  value={formData.name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, name: e.target.value })
-                  }
-                  name="name"
-                  id="name"
-                  required
-                />
-              </div>
-            </div>
+          {/* Name */}
+          <input
+            type="text"
+            placeholder="Name"
+            className="input w-full"
+            value={formData.name}
+            onChange={(e)=>
+              setFormData({...formData,name:e.target.value})
+            }
+          />
 
-            <div className="flex flex-col gap-0.5">
-              <label
-                className="text-neutral-800 text-[0.95rem] font-[500]"
-                htmlFor="email"
-              >
-                Email
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Mail className="size-5 text-neutral-800" />
-                </div>
-                <input
-                  type="email"
-                  className="w-full pl-10 pr-3 py-2 border border-neutral-800 rounded-lg bg-white text-black placeholder-gray-500 
-             focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
-                  placeholder="you@cgc.edu.in"
-                  value={formData.email}
-                  onChange={(e) =>
-                    setFormData({ ...formData, email: e.target.value })
-                  }
-                  id="email"
-                  name="email"
-                  required
-                />
-              </div>
-            </div>
+          {/* Email */}
+          <input
+            type="email"
+            placeholder="Email"
+            className="input w-full"
+            value={formData.email}
+            onChange={(e)=>
+              setFormData({...formData,email:e.target.value})
+            }
+          />
+
+          {/* Password */}
+          <div className="relative">
+
+            <input
+              type={showPassword ? "text":"password"}
+              placeholder="Password"
+              className="input w-full"
+              value={formData.password}
+              onChange={(e)=>
+                setFormData({...formData,password:e.target.value})
+              }
+            />
+
+            <button
+              type="button"
+              className="absolute right-3 top-2"
+              onClick={()=>setShowPassword(!showPassword)}
+            >
+              {showPassword ? <EyeOff/> : <Eye/>}
+            </button>
+
           </div>
 
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <div className="flex flex-col gap-0.5">
-              <label
-                className="text-neutral-800 text-[0.95rem] font-[500]"
-                htmlFor="password"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="size-5 text-neutral-800" />
-                </div>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  className="w-full pl-10 pr-3 py-2 border border-neutral-800 rounded-lg bg-white text-black placeholder-gray-500 
-             focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
-                  placeholder="••••••••"
-                  value={formData.password}
-                  onChange={(e) =>
-                    setFormData({ ...formData, password: e.target.value })
-                  }
-                  id="password"
-                  required
-                  autoComplete="current_password"
-                />
-                <button
-                  type="button"
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? (
-                    <EyeOff className="size-5 text-base-content/40" />
-                  ) : (
-                    <Eye className="size-5 text-base-content/40" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-0.5">
-              <label
-                className="text-neutral-800 text-[0.95rem] font-[500]"
-                htmlFor="department"
-              >
-                Department
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Building className="size-5 text-neutral-800" />
-                </div>
-                <select
-                  name="department"
-                  id="department"
-                  className="w-full pl-10 pr-3 py-2 border border-neutral-800 rounded-lg bg-white text-black placeholder-gray-500 
-             focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
-                  required
-                  onChange={(e) =>
-                    setFormData({ ...formData, department: e.target.value })
-                  }
-                >
-                  {departments.map((department) => (
-                    <option key={department} value={department}>
-                      {department}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div
-            className={`grid ${
-              formData.role === "admin" ? "grid-cols-2" : "grid-cols-1"
-            } gap-4 items-center`}
+          {/* Department */}
+          <select
+            className="input w-full"
+            value={formData.department}
+            onChange={(e)=>
+              setFormData({...formData,department:e.target.value})
+            }
           >
-            <div className="flex flex-col gap-0.5">
-              <label
-                className="text-neutral-800 text-[0.95rem] font-[500]"
-                htmlFor="role"
-              >
-                Role
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  {formData.role === "student" ? (
-                    <UserRound className="size-5 text-neutral-800" />
-                  ) : (
-                    <Shield className="size-5 text-neutral-800" />
-                  )}
-                </div>
-                <select
-                  name="role"
-                  id="role"
-                  className="w-full pl-10 pr-3 py-2 border border-neutral-800 rounded-lg bg-white text-black placeholder-gray-500 
-             focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
-                  required
-                  onChange={(e) =>
-                    setFormData({ ...formData, role: e.target.value })
-                  }
-                >
-                  <option value="student">Student</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </div>
+            {departments.map(dep=>(
+              <option key={dep} value={dep}>
+                {dep}
+              </option>
+            ))}
+          </select>
+
+          {/* Role */}
+          <select
+            className="input w-full"
+            value={formData.role}
+            onChange={(e)=>
+              setFormData({...formData,role:e.target.value})
+            }
+          >
+            <option value="student">Student</option>
+            <option value="admin">Admin</option>
+          </select>
+
+          {/* ADMIN SECRET FIELD */}
+          {formData.role === "admin" && (
+
+            <div className="relative">
+
+              <KeyRound className="absolute left-2 top-2 text-gray-500"/>
+
+              <input
+                type="text"
+                placeholder="Enter admin secret key"
+                className="input w-full pl-8"
+                value={formData.secret}
+                onChange={(e)=>
+                  setFormData({...formData,secret:e.target.value})
+                }
+              />
+
             </div>
 
-            {formData.role === "admin" && (
-              <div className="flex flex-col gap-0.5">
-                <label
-                  className="text-neutral-800 text-[0.95rem] font-[500]"
-                  htmlFor="secret"
-                >
-                  Admin Secret
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <KeyRound className="size-5 text-neutral-800" />
-                  </div>
-                  <input
-                    name="secret"
-                    id="secret"
-                    placeholder="Key"
-                    className="w-full pl-10 pr-3 py-2 border border-neutral-800 rounded-lg bg-white text-black placeholder-gray-500 
-             focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
-                    required
-                    onChange={(e) =>
-                      setFormData({ ...formData, secret: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          )}
 
+          {/* Submit */}
           <button
             type="submit"
-            className="flex justify-center items-center gap-1.5 w-full text-white border-2 rounded-md py-2 mt-5 border-primary-500 bg-primary-500 hover:bg-white hover:text-primary-500 hover:border-primary-500"
+            className="btn btn-primary w-full"
             disabled={isUserAuthenticating}
           >
-            {isUserAuthenticating ? (
-              <>
-                <Loader2 className="size-5 animate-spin" />
-                Loading...
-              </>
-            ) : (
-              "Create"
-            )}
+            {isUserAuthenticating
+              ? "Creating..."
+              : "Create Account"}
           </button>
+
         </form>
 
-        <div className="text-center">
-          <p className="text-neutral-800">
-            Already have an account?{" "}
-            <Link to="/login" className="underline text-primary-500">
-              Login
-            </Link>
-          </p>
-        </div>
+        <p className="text-center mt-4">
+
+          Already have an account?
+
+          <Link
+            to="/login"
+            className="text-blue-600 ml-1"
+          >
+            Login
+          </Link>
+
+        </p>
+
       </div>
+
     </div>
+
   );
+
 };
 
 export default SignUpPage;

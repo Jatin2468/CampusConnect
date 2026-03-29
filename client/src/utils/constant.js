@@ -58,7 +58,19 @@ export const dashboardSidebarLabels = [
   },
 ];
 
-export const departments = ["CCT", "CEC", "CCE", "CCP", "CBSA", "CCH", "CCHM"];
+// ✅ Updated Departments List
+export const departments = [
+  "CSE",
+  "Design",
+  "Mechanical",
+  "Civil",
+  "Electrical",
+  "AI & Data Science",
+  "Business Administration",
+  "Commerce",
+  "Management",
+  "Architecture",
+];
 
 export const chatButtons = [
   { id: 1, label: "admin" },

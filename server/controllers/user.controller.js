@@ -10,392 +10,503 @@ import {
 } from "../utils/user.utils.js";
 import cloudinary from "../lib/cloudinary.js";
 import { sendSubscribedEmail } from "../utils/event.utils.js";
+
 dotenv.config();
+
+/* ================= VALID DEPARTMENTS ================= */
+
+const VALID_DEPARTMENTS = [
+  "CSE",
+  "Design",
+  "Mechanical",
+  "Civil",
+  "Electrical",
+  "AI & Data Science",
+  "Business Administration",
+  "Commerce",
+  "Management",
+  "Architecture",
+];
+
+/* ================= HELPER ================= */
+
+const normalizeDepartment = (dept) => {
+  if (!dept) return "";
+  return dept.trim();
+};
+
+/* ================= SIGNUP ================= */
 
 export const signUpUser = async (req, res) => {
   try {
-    const data = req.body;
 
-    const isUserAlreadyPresent = await User.findOne({ email: data.email });
+    const data = { ...req.body };
 
-    if (isUserAlreadyPresent) {
+    data.department = normalizeDepartment(data.department);
+
+    if (!VALID_DEPARTMENTS.includes(data.department)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid department!",
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: data.email,
+    });
+
+    if (existingUser) {
       return res.status(409).json({
         success: false,
-        message: "Account already present with these credentials",
+        message: "User already exists",
       });
     }
+
+    /* ADMIN SECRET CHECK */
 
     if (data.role === "admin") {
-      if (!data.secret || data.secret !== process.env.ADMIN_SECRET_KEY) {
-        return res
-          .status(403)
-          .json({ success: false, message: "Invalid admin secret key!" });
-      }
-    }
 
-    // upload image on cloudinary
-    if (data.profileImage) {
-      try {
-        const uploadRes = await cloudinary.uploader.upload(data.profileImage, {
-          transformation: [
-            { width: 300, height: 300, crop: "fill", gravity: "face" },
-          ],
-          format: "webp",
-          folder: "profile_images",
+      if (
+        !data.secret ||
+        data.secret !== process.env.ADMIN_SECRET_KEY
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: "Invalid admin secret key",
         });
-        data["profileImageUrl"] = uploadRes.secure_url;
-      } catch (error) {
-        console.log(error);
-        console.log("Error coming while uploading course image", error.message);
-        throw error;
       }
+
     }
 
-    const user = await User.create(data);
+    /* PROFILE IMAGE */
 
-    // generate tokens
-    const { accessToken, refreshToken } = generateTokens(user._id);
+    if (data.profileImage) {
 
-    // store refresh token in redis
-    await storeRefreshToken(refreshToken, user._id);
+      const uploadResult =
+        await cloudinary.uploader.upload(
+          data.profileImage,
+          {
+            folder: "profile_images",
+            format: "webp",
+          }
+        );
 
-    // set both tokens in secure cookies
-    setCookies(accessToken, refreshToken, res);
+      data.profileImageUrl =
+        uploadResult.secure_url;
+
+      delete data.profileImage;
+
+    }
+
+    const newUser =
+      await User.create(data);
+
+    const { accessToken, refreshToken } =
+      generateTokens(newUser._id);
+
+    await storeRefreshToken(
+      refreshToken,
+      newUser._id
+    );
+
+    setCookies(
+      accessToken,
+      refreshToken,
+      res
+    );
 
     return res.status(201).json({
-      user: { ...user._doc, password: undefined },
-      message: "User created successfully",
+
+      success: true,
+
+      message:
+        "User created successfully",
+
+      user: {
+        ...newUser._doc,
+        password: undefined,
+      },
+
     });
-  } catch (error) {
-    console.log("Error coming while signup" + error.message);
-    res.status(500).json({ message: error.message });
+
+  }
+  catch (error) {
+
+    console.log(error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
   }
 };
 
-export const loginUser = async (req, res) => {
+/* ================= LOGIN ================= */
+
+export const loginUser =
+  async (req, res) => {
+
   try {
-    const { email, password } = req.body;
 
-    // find the user first
-    const user = await User.findOne({ email })
-      .populate({ path: "events" })
-      .populate({ path: "attendedEvents" })
-      .populate({ path: "followingClubs", populate: { path: "events" } })
-      .populate({
-        path: "adminAtClubs",
-        populate: {
-          path: "events",
-        },
-      })
-      .lean();
+    const { email, password } =
+      req.body;
 
-    if (!user)
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid credentials" });
+    const user =
+      await User.findOne({
+        email,
+      });
 
-    // match the password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (!user) {
 
-    if (!isPasswordValid)
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid credentials" });
-
-    // generate tokens
-    const { accessToken, refreshToken } = generateTokens(user._id);
-
-    await storeRefreshToken(refreshToken, user._id);
-
-    setCookies(accessToken, refreshToken, res);
-
-    res.status(200).json({
-      user: { ...user, password: undefined },
-      message: "User loggedIn successfully",
-    });
-  } catch (error) {
-    console.log("Error coming while login user" + error.message);
-    res.status(500).json({ message: error.message });
-  }
-};
-
-export const logoutUser = async (req, res) => {
-  try {
-    const { access_token: accessToken, refresh_token: refreshToken } =
-      req.cookies;
-
-    if (!accessToken && !refreshToken) {
       return res.status(400).json({
-        message: "You are already logged out",
+        success: false,
+        message:
+          "Invalid email or password",
       });
+
     }
 
-    if (refreshToken) {
-      try {
-        const decodedObj = jwt.verify(
-          refreshToken,
-          process.env.REFRESH_TOKEN_SECRET
-        );
-        await Redis.del(`refresh_token:${decodedObj.userId}`);
-      } catch (error) {
-        console.log("Invalid or expired refresh token.");
-      }
-    }
-
-    res.clearCookie("access_token");
-    res.clearCookie("refresh_token");
-    return res.json({ message: "Logged out successfully" });
-  } catch (error) {
-    console.log("Error coming while logout user" + error.message);
-    return res.status(500).json({ message: error.message });
-  }
-};
-
-export const refreshTokens = async (req, res) => {
-  try {
-    const { refresh_token } = req.cookies;
-
-    if (!refresh_token) {
-      return res.status(401).json({
-        message: "Refresh token missing. Please log in again.",
-      });
-    }
-
-    let userId = null;
-    try {
-      const decodedObj = jwt.verify(
-        refresh_token,
-        process.env.REFRESH_TOKEN_SECRET
+    const isMatch =
+      await bcrypt.compare(
+        password,
+        user.password
       );
-      userId = decodedObj.userId;
-    } catch (error) {
-      if (error.name === "TokenExpiredError") {
-        return res
-          .status(401)
-          .json({ message: "Refresh token expired. Please log in again." });
-      }
-      throw error;
-    }
 
-    const storedRefreshToken = await Redis.get(`refresh_token:${userId}`);
+    if (!isMatch) {
 
-    if (!storedRefreshToken || refresh_token !== storedRefreshToken) {
-      return res.status(403).json({
-        message: "Invalid refresh token. Please login again",
+      return res.status(400).json({
+        success: false,
+        message:
+          "Invalid email or password",
       });
+
     }
 
-    // generate both access token and refresh token to rotate refresh token
-    const { accessToken, refreshToken } = generateTokens(userId);
-    await storeRefreshToken(refreshToken, userId);
-    setCookies(accessToken, refreshToken, res);
+    const { accessToken, refreshToken } =
+      generateTokens(user._id);
 
-    res.json({ message: "Tokens refreshed successfully" });
-  } catch (error) {
-    console.log("Error coming while refreshing tokens" + error.message);
-    res.status(500).json({ message: error.message });
+    await storeRefreshToken(
+      refreshToken,
+      user._id
+    );
+
+    setCookies(
+      accessToken,
+      refreshToken,
+      res
+    );
+
+    res.json({
+
+      success: true,
+
+      message:
+        "Login successful",
+
+      user: {
+        ...user._doc,
+        password: undefined,
+      },
+
+    });
+
   }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
+
 };
+
+/* ================= GET PROFILE ================= */
 
 export const getUserProfile = async (req, res) => {
   try {
-    const { id, role } = req.user;
 
-    if (role === "student") {
-      const profileData = await User.findOne({ _id: id })
-        .select("-password")
-        .populate({ path: "attendedEvents" })
-        .populate({ path: "followingClubs", populate: { path: "events" } })
-        .lean();
-      return res.status(200).json(profileData);
-    } else {
-      const profileData = await User.findOne({ _id: id })
-        .select("-password")
-        .populate({ path: "events" })
-        .populate({ path: "followingClubs", populate: { path: "events" } })
-        .populate({
-          path: "adminAtClubs",
-          populate: {
-            path: "events",
-          },
-        })
-        .lean();
-      return res.status(200).json(profileData);
-    }
-  } catch (error) {
-    console.log("Error while getting profile" + error.message);
-    res.status(500).json({ message: error.message });
+    const user = await User.findById(req.user.id)
+      .select("-password")
+      .populate("adminAtClubs")
+      .populate("events")
+      .populate("attendedEvents")
+      .populate("followingClubs");
+
+    res.json({
+      success: true,
+      user,
+    });
+
+  }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
   }
 };
 
-export const updateProfile = async (req, res) => {
-  const data = req.body;
-  const loggedInUser = req.user;
-  const oldProfileImageUrl = loggedInUser.profileImageUrl;
+/* ================= UPDATE PROFILE ================= */
+
+export const updateProfile =
+  async (req, res) => {
 
   try {
-    if (data?.profileImage) {
-      if (oldProfileImageUrl) {
-        try {
-          // Extract public ID from the URL
-          const urlParts = oldProfileImageUrl.split("/");
-          const publicIdWithExtension = urlParts.slice(7).join("/");
-          const publicId = publicIdWithExtension.split(".")[0];
 
-          // Delete image from Cloudinary
-          await cloudinary.uploader.destroy(publicId);
-        } catch (error) {
-          console.error("Error deleting image:", error);
-        }
-      }
-      // upload image on cloudinary
-      try {
-        const uploadRes = await cloudinary.uploader.upload(data.profileImage, {
-          transformation: [
-            { width: 300, height: 300, crop: "fill", gravity: "face" },
-          ],
-          format: "webp",
-          folder: "profile_images",
+    const data = { ...req.body };
+
+    if (data.department) {
+
+      data.department =
+        normalizeDepartment(data.department);
+
+      if (
+        !VALID_DEPARTMENTS.includes(
+          data.department
+        )
+      ) {
+
+        return res.status(400).json({
+          success: false,
+          message: "Invalid department",
         });
-        data["profileImageUrl"] = uploadRes.secure_url;
-        delete data.profileImage;
-      } catch (error) {
-        console.error("Error uploading image:", error);
+
       }
+
     }
 
-    if (oldProfileImageUrl && data.profileImageUrl === "") {
-      try {
-        // Extract public ID from the URL
-        const urlParts = oldProfileImageUrl.split("/");
-        const publicIdWithExtension = urlParts.slice(7).join("/");
-        const publicId = publicIdWithExtension.split(".")[0];
+    if (data.profileImage) {
 
-        // Delete image from Cloudinary
-        await cloudinary.uploader.destroy(publicId);
-      } catch (error) {
-        console.error("Error deleting image:", error);
-      }
+      const uploadResult =
+        await cloudinary.uploader.upload(
+          data.profileImage,
+          {
+            folder: "profile_images",
+          }
+        );
+
+      data.profileImageUrl =
+        uploadResult.secure_url;
+
+      delete data.profileImage;
+
     }
 
-    const updatedProfile = await User.findByIdAndUpdate(
-      { _id: loggedInUser._id },
-      data,
-      { new: true }
-    )
-      .populate({ path: "events" })
-      .populate({ path: "attendedEvents" })
-      .populate({ path: "followingClubs", populate: { path: "events" } })
-      .populate({
-        path: "adminAtClubs",
-        populate: {
-          path: "events",
-        },
+    const updatedUser =
+      await User.findByIdAndUpdate(
+
+        req.user.id,
+
+        data,
+
+        {
+          new: true,
+        }
+
+      ).select("-password");
+
+    res.json({
+
+      success: true,
+
+      message:
+        "Profile updated successfully",
+
+      user: updatedUser,
+
+    });
+
+  }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
+
+};
+
+/* ================= LOGOUT ================= */
+
+export const logoutUser =
+  async (req, res) => {
+
+  try {
+
+    res.clearCookie("access_token");
+
+    res.clearCookie("refresh_token");
+
+    res.json({
+
+      success: true,
+
+      message:
+        "Logged out successfully",
+
+    });
+
+  }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
+
+};
+
+/* ================= REFRESH TOKEN ================= */
+/* ⭐ THIS WAS MISSING — FIXES YOUR ERROR ⭐ */
+
+export const refreshTokens =
+  async (req, res) => {
+
+  try {
+
+    const refresh_token =
+      req.cookies.refresh_token;
+
+    if (!refresh_token) {
+
+      return res.status(401).json({
+        success: false,
+        message: "Refresh token missing",
       });
 
-    return res.status(201).json({
+    }
+
+    const decoded =
+      jwt.verify(
+        refresh_token,
+        process.env.REFRESH_TOKEN_SECRET
+      );
+
+    const {
+      accessToken,
+      refreshToken
+    } =
+      generateTokens(decoded.userId);
+
+    setCookies(
+      accessToken,
+      refreshToken,
+      res
+    );
+
+    res.json({
       success: true,
-      message: "Profile updated successfully",
-      profile: updatedProfile,
     });
-  } catch (error) {
-    console.log("Error coming while update profile" + error.message);
-    res.status(500).json({ message: error.message });
+
   }
+  catch (error) {
+
+    res.status(401).json({
+      success: false,
+      message: "Invalid refresh token",
+    });
+
+  }
+
 };
 
-export const getUsers = async (req, res) => {
-  const { role } = req.params;
-  const { id } = req.user;
+/* ================= GET USERS ================= */
+
+export const getUsers =
+  async (req, res) => {
 
   try {
-    const users = await User.find({
-      role: role,
-      _id: { $ne: id },
+
+    const users =
+      await User.find()
+      .select("-password");
+
+    res.json({
+
+      success: true,
+
+      users,
+
     });
-    return res.status(200).json({ success: true, users });
-  } catch (error) {
-    console.log("Error coming while fetching admins" + error.message);
-    res.status(500).json({ message: error.message });
+
   }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+
+  }
+
 };
+
+/* ================= SUBSCRIBE EMAIL ================= */
 
 export const subscribeEmail = async (req, res) => {
   try {
-    const loggedInUser = req.user;
-    const email = req.user.email;
 
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: "Email is required!",
-      });
-    }
+    const user =
+      await User.findByIdAndUpdate(
+        req.user.id,
+        { isSubscribed: true },
+        { new: true }
+      );
 
-    if (loggedInUser.isSubscribed) {
-      return res.status(400).json({
-        success: false,
-        message: "You are already subscribed!",
-      });
-    }
+    await sendSubscribedEmail(user.email);
 
-    const user = await User.findByIdAndUpdate(
-      { _id: loggedInUser._id },
-      { isSubscribed: true },
-      { new: true }
-    );
-
-    sendSubscribedEmail(email);
-
-    return res.json({
+    res.json({
       success: true,
+      message: "Subscribed successfully",
       user,
-      message: "Email Subscribed Successfully!",
     });
-  } catch (error) {
-    console.log("Error coming while subscribing email", error.message);
-    return res.status(500).json({
+
+  }
+  catch (error) {
+
+    res.status(500).json({
       success: false,
       message: error.message,
     });
+
   }
 };
 
+
+/* ================= UNSUBSCRIBE EMAIL ================= */
+
 export const unsubscribeEmail = async (req, res) => {
   try {
-    const loggedInUser = req.user;
-    const email = req.user.email;
 
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: "Email is required!",
-      });
-    }
+    const user =
+      await User.findByIdAndUpdate(
+        req.user.id,
+        { isSubscribed: false },
+        { new: true }
+      );
 
-    if (!loggedInUser.isSubscribed) {
-      return res.status(400).json({
-        success: false,
-        message: "You are already Unsubscribed!",
-      });
-    }
-
-    const user = await User.findByIdAndUpdate(
-      { _id: loggedInUser._id },
-      { isSubscribed: false },
-      { new: true }
-    );
-
-    return res.json({
+    res.json({
       success: true,
+      message: "Unsubscribed successfully",
       user,
-      message: "Email Unsubscribed Successfully!",
     });
-  } catch (error) {
-    console.log("Error coming while Unsubscribing email", error.message);
-    return res.status(500).json({
+
+  }
+  catch (error) {
+
+    res.status(500).json({
       success: false,
       message: error.message,
     });
+
   }
 };

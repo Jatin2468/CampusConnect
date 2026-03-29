@@ -6,314 +6,448 @@ import cloudinary from "../lib/cloudinary.js";
 import slugify from "slugify";
 import { v4 as uuidv4 } from "uuid";
 
+
+/* ================= CREATE EVENT ================= */
+
 export const createEvent = async (req, res) => {
   try {
-    const admin = req.user;
-    const data = req.body;
 
-    if (!data.title || !data.date || !data.location || !data.category) {
+    const admin = req.user;
+    const data = { ...req.body };
+
+    if (!data.title || !data.date || !data.location) {
       return res.status(400).json({
         success: false,
-        message: "title, date, category and location are required",
+        message: "title, date and location are required",
       });
     }
 
-    // upload image on cloudinary
-    if (data.eventImage) {
-      try {
-        const uploadRes = await cloudinary.uploader.upload(data.eventImage, {
-          format: "webp",
+    /* upload image from multer */
+    if (req.file) {
+
+      const uploadRes = await cloudinary.uploader.upload(
+        req.file.path,
+        {
           folder: "event_images",
-        });
-        data["eventImageUrl"] = uploadRes.secure_url;
-      } catch (error) {
-        console.log(error);
-        console.log("Error coming while uploading image", error.message);
-        throw error;
-      }
+          format: "webp"
+        }
+      );
+
+      data.eventImageUrl = uploadRes.secure_url;
+
     }
 
-    let club;
+    /* club validation */
+    let club = null;
+
     if (data.club) {
+
       club = await Club.findOne({
         _id: data.club,
-        "admins.admin": { $in: [admin._id] },
+        "admins.admin": admin._id,
       });
 
       if (!club) {
         return res.status(404).json({
           success: false,
-          message: "Club not found",
+          message: "Club not found or not authorized",
         });
       }
+
     } else {
-      delete data.club;
+
+      data.club = null;
+
     }
 
-    const titleSlug = slugify(data.title, { lower: true, strict: true });
-    data["titleSlug"] = `${titleSlug}-${uuidv4().slice(0, 8)}`;
-    data["author"] = admin._id;
+    /* slug */
+    const titleSlug = slugify(data.title, {
+      lower: true,
+      strict: true,
+    });
 
+    data.titleSlug = `${titleSlug}-${uuidv4().slice(0,8)}`;
+
+    data.author = admin._id;
+
+    /* create event */
     const event = await Event.create(data);
 
+    /* push into club */
     if (club) {
       club.events.push(event._id);
       await club.save();
     }
 
-    
-    admin.events.push(event._id);
-    await admin.save();
-    
-    // run an async task to notify all the subscribe users about the event
-    sendEventEmail(event);
-
-    return res.status(201).json({
-      success: true,
-      message: "Event created successfully",
-    });
-  } catch (error) {
-    console.log("Error coming while creating event", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Unknown error occurred while creating event",
-    });
-  }
-};
-
-export const deleteEvent = async (req, res) => {
-  try {
-    const admin = req.user;
-
-    const { eventId } = req.params;
-
-    if (!eventId) {
-      return res.status(400).json({
-        success: false,
-        message: "Event Id is required",
-      });
-    }
-
-    const event = await Event.findOne({ _id: eventId, author: admin._id });
-
-    if (!event) {
-      return res.status(404).json({
-        success: false,
-        message: "Event not found",
-      });
-    }
-
-    // pull object events from admin
-    await User.findByIdAndUpdate(admin._id, {
-      $pull: { events: event._id },
-    });
-
-    // Find the club that contains the event and remove it
-    await Club.updateMany(
-      { events: event._id },
-      { $pull: { events: event._id } }
+    /* push into user */
+    await User.findByIdAndUpdate(
+      admin._id,
+      {
+        $push: { events: event._id },
+      }
     );
 
-    if (event.eventImageUrl) {
-      try {
-        // Extract public ID from the URL
-        const urlParts = event.eventImageUrl.split("/");
-        const publicIdWithExtension = urlParts.slice(7).join("/");
-        const publicId = publicIdWithExtension.split(".")[0];
+    sendEventEmail(event);
 
-        // Delete image from Cloudinary
-        await cloudinary.uploader.destroy(publicId);
-      } catch (error) {
-        console.error("Error deleting image:", error);
-      }
-    }
-
-    await Event.findByIdAndDelete(event._id);
-
-    return res.json({
+    res.status(201).json({
       success: true,
-      message: "Event deleted successfully",
+      message: "Event created successfully",
+      event
     });
-  } catch (error) {
-    console.log("Error coming while deleting event", error.message);
-    return res.status(500).json({
+
+  }
+  catch (error) {
+
+    console.log(error);
+
+    res.status(500).json({
       success: false,
-      message: "Unknown error occurred while deleting event",
+      message: error.message
     });
+
   }
 };
 
+
+
+/* ================= UPDATE EVENT ================= */
+
 export const updateEvent = async (req, res) => {
+
   try {
+
     const admin = req.user;
+
     const { eventId } = req.params;
-    const data = req.body;
 
-    if (!eventId) {
-      return res.status(400).json({
-        success: false,
-        message: "EventId is required",
-      });
-    }
+    const data = { ...req.body };
 
-    const event = await Event.findOne({ _id: eventId, author: admin._id });
+
+    const event = await Event.findOne({
+      _id: eventId,
+      author: admin._id
+    });
 
     if (!event) {
+
       return res.status(404).json({
         success: false,
-        message: "Event not found",
+        message: "Event not found"
       });
+
     }
 
-    // upload new image if it is present in data
+
+    /* upload new image */
     if (data.eventImage) {
-      try {
-        const uploadRes = await cloudinary.uploader.upload(data.eventImage, {
-          format: "webp",
-          folder: "event_images",
-        });
-        data["eventImageUrl"] = uploadRes.secure_url;
-      } catch (error) {
-        console.error("Error uploading image:", error);
-      }
-    }
 
-    // delete old image of event if it present in data (if no new image is provided then not delete old image)
-    if (data.oldEventImage && data.eventImage) {
-      try {
-        // Extract public ID from the URL
-        const urlParts = data.oldEventImage.split("/");
-        const publicIdWithExtension = urlParts.slice(7).join("/");
-        const publicId = publicIdWithExtension.split(".")[0];
-
-        // Delete image from Cloudinary
-        await cloudinary.uploader.destroy(publicId);
-      } catch (error) {
-        console.error("Error deleting image:", error);
-      }
-    }
-
-    if (data.club) {
-      await Club.updateMany({}, { $pull: { events: eventId } });
-      await Club.findByIdAndUpdate(
-        { _id: data.club },
-        { $addToSet: { events: eventId } }
-      );
-    } else {
-      if (event.club !== null) {
-        await Club.findByIdAndUpdate(
-          { _id: event.club },
-          { $pull: { events: eventId } }
+      const uploadRes =
+        await cloudinary.uploader.upload(
+          data.eventImage,
+          {
+            folder: "event_images",
+            format: "webp"
+          }
         );
-      }
-      data.club = null;
+
+      data.eventImageUrl =
+        uploadRes.secure_url;
+
     }
 
-    const titleSlug = slugify(data.title, { lower: true, strict: true });
-    data["titleSlug"] = `${titleSlug}-${uuidv4().slice(0, 8)}`;
+
+    /* delete old image */
+    if (data.oldEventImage && data.eventImage) {
+
+      try {
+
+        const parts =
+          data.oldEventImage.split("/");
+
+        const publicId =
+          parts.slice(-2).join("/")
+          .split(".")[0];
+
+        await cloudinary.uploader.destroy(publicId);
+
+      }
+      catch {}
+
+    }
+
+
+    /* club update */
+    if (data.club) {
+
+      await Club.updateMany(
+        {},
+        {
+          $pull: { events: eventId }
+        }
+      );
+
+      await Club.findByIdAndUpdate(
+        data.club,
+        {
+          $addToSet: { events: eventId }
+        }
+      );
+
+    }
+    else {
+
+      await Club.updateMany(
+        {},
+        {
+          $pull: { events: eventId }
+        }
+      );
+
+      data.club = null;
+
+    }
+
+
+    /* slug update */
+    if (data.title) {
+
+      const slug =
+        slugify(data.title, {
+          lower: true,
+          strict: true
+        });
+
+      data.titleSlug =
+        `${slug}-${uuidv4().slice(0,8)}`;
+
+    }
+
 
     delete data.eventImage;
     delete data.oldEventImage;
 
-    const updatedEvent = await Event.findByIdAndUpdate(eventId, data, {
-      new: true,
-    });
-    console.log(updatedEvent);
 
-    return res.json({
+    /* UPDATE EVENT */
+    const updatedEvent =
+      await Event.findByIdAndUpdate(
+        eventId,
+        data,
+        { new: true }
+      )
+      .populate("author", "name profileImageUrl")
+      .populate("club", "name clubImageUrl");
+
+
+    res.json({
       success: true,
       message: "Event updated successfully",
-      event: updatedEvent,
+      event: updatedEvent
     });
-  } catch (error) {
-    console.log("Error coming while updating event", error.message);
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+
   }
+  catch (error) {
+
+    console.log(error);
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+
 };
+
+
+
+/* ================= GET ALL EVENTS ================= */
 
 export const getEvents = async (req, res) => {
+
   try {
-    const AUTHOR_SAFE_DATA = "name profileImageUrl";
-    // let { page, limit } = req.query;
 
-    // page = page || 1;
-    // limit = limit || 10;
-    // let skip = (page - 1) * limit;
+    const events =
+      await Event.find({})
+      .populate("author", "name profileImageUrl")
+      .populate("club", "name clubImageUrl")
+      .sort({ createdAt: -1 });
 
-    const events = await Event.find({})
-      .populate("author", AUTHOR_SAFE_DATA)
-      .sort({ createdAt: -1 })
-      .lean();
-    // .skip(skip)
-    // .limit(limit)
 
-    return res.json({
+    res.json({
       success: true,
-      message: "Events fetched successfully",
-      events,
+      events
     });
-  } catch (error) {
-    console.log("Error coming while getting events", error.message);
-    return res.status(500).json({
-      success: false,
-      message: "Unknown error occurred while getting events",
-    });
+
   }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+
 };
+
+
+
+/* ================= GET SINGLE EVENT ================= */
 
 export const getSingleEvent = async (req, res) => {
-  const { eventId } = req.params;
-
-  const AUTHOR_SAFE_DATA = "name profileImageUrl";
-  const CLUB_SAFE_DATA = "name clubImageUrl";
 
   try {
-    const event = await Event.findById({ _id: eventId })
-      .populate("author", AUTHOR_SAFE_DATA)
-      .populate("club", CLUB_SAFE_DATA);
+
+    const { eventId } = req.params;
+
+    const event =
+      await Event.findById(eventId)
+      .populate("author", "name profileImageUrl")
+      .populate("club", "name clubImageUrl");
+
 
     if (!event) {
+
       return res.status(404).json({
         success: false,
-        message: "Event not found",
+        message: "Event not found"
       });
+
     }
 
-    return res.json({
+
+    res.json({
       success: true,
-      event,
+      event
     });
-  } catch (error) {
-    console.log("Error coming while fetching event", error.message);
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+
   }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+
 };
 
-export const getUserEvents = async (req, res) => {
-  const { userId } = req.params;
-  const AUTHOR_SAFE_DATA = "name profileImageUrl";
-  try {
-    const events = await Event.find({ author: userId })
-      .populate("author", AUTHOR_SAFE_DATA)
-      .sort({ createdAt: -1 })
-      .lean();
 
-    return res.json({
+
+/* ================= GET USER EVENTS ================= */
+
+export const getUserEvents = async (req, res) => {
+
+  try {
+
+    const { userId } = req.params;
+
+    const events =
+      await Event.find({
+        author: userId
+      })
+      .populate("author", "name profileImageUrl")
+      .populate("club", "name clubImageUrl")
+      .sort({ createdAt: -1 });
+
+
+    res.json({
       success: true,
-      message: "Events fetched successfully",
-      events,
+      events
     });
-  } catch (error) {
-    console.log("Error coming while fetching user events", error.message);
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+
   }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+
+};
+
+
+
+/* ================= DELETE EVENT ================= */
+
+export const deleteEvent = async (req, res) => {
+
+  try {
+
+    const { eventId } = req.params;
+
+    const admin = req.user;
+
+    const event =
+      await Event.findOne({
+        _id: eventId,
+        author: admin._id
+      });
+
+    if (!event) {
+
+      return res.status(404).json({
+        success: false,
+        message: "Event not found"
+      });
+
+    }
+
+
+    if (event.eventImageUrl) {
+
+      try {
+
+        const parts =
+          event.eventImageUrl.split("/");
+
+        const publicId =
+          parts.slice(-2).join("/")
+          .split(".")[0];
+
+        await cloudinary.uploader.destroy(publicId);
+
+      }
+      catch {}
+
+    }
+
+
+    await Club.updateMany(
+      {},
+      {
+        $pull: { events: eventId }
+      }
+    );
+
+
+    await User.findByIdAndUpdate(
+      admin._id,
+      {
+        $pull: { events: eventId }
+      }
+    );
+
+
+    await Event.findByIdAndDelete(eventId);
+
+
+    res.json({
+      success: true,
+      message: "Event deleted successfully"
+    });
+
+  }
+  catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+
 };
